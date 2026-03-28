@@ -6,10 +6,10 @@ plugins {
 }
 
 group = "com.achozen"
-version = "0.1.5"
+version = "0.1.6"
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "com.achozen.kmponvif"
         compileSdk = 36
         minSdk = 24
@@ -19,9 +19,16 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    jvm()
+
     js(IR) {
         browser()
         nodejs()
+    }
+
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser()
     }
 
     explicitApi()
@@ -45,7 +52,13 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+        jvmMain.dependencies {
+            implementation(libs.ktor.client.cio)
+        }
         jsMain.dependencies {
+            implementation(libs.ktor.client.js)
+        }
+        wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
         }
     }
