@@ -52,6 +52,9 @@ internal fun parseProfiles(xml: String): List<MediaProfile> =
             token = it.token,
             name = it.name,
             videoEncoding = it.videoEncoderConfiguration?.encoding,
+            width = it.videoEncoderConfiguration?.resolution?.width,
+            height = it.videoEncoderConfiguration?.resolution?.height,
+            fps = it.videoEncoderConfiguration?.rateControl?.frameRateLimit?.toInt(),
         )
     }
 

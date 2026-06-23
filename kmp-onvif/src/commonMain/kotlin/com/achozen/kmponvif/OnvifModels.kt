@@ -28,6 +28,9 @@ public data class MediaProfile(
     val token: String,
     val name: String?,
     val videoEncoding: String?,
+    val width: Int? = null,
+    val height: Int? = null,
+    val fps: Int? = null,
 ) {
     public fun canStream(): Boolean = !token.isBlank()
 

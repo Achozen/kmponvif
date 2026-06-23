@@ -98,6 +98,29 @@ internal data class SoapVideoEncoderConfiguration(
     @XmlElement(true)
     @XmlSerialName("Encoding", "http://www.onvif.org/ver10/schema", "tt")
     val encoding: String? = null,
+    @XmlSerialName("Resolution", "http://www.onvif.org/ver10/schema", "tt")
+    val resolution: SoapResolution? = null,
+    @XmlSerialName("RateControl", "http://www.onvif.org/ver10/schema", "tt")
+    val rateControl: SoapRateControl? = null,
+)
+
+@Serializable
+@XmlSerialName("Resolution", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapResolution(
+    @XmlElement(true)
+    @XmlSerialName("Width", "http://www.onvif.org/ver10/schema", "tt")
+    val width: Int? = null,
+    @XmlElement(true)
+    @XmlSerialName("Height", "http://www.onvif.org/ver10/schema", "tt")
+    val height: Int? = null,
+)
+
+@Serializable
+@XmlSerialName("RateControl", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapRateControl(
+    @XmlElement(true)
+    @XmlSerialName("FrameRateLimit", "http://www.onvif.org/ver10/schema", "tt")
+    val frameRateLimit: Float? = null,
 )
 
 @Serializable
