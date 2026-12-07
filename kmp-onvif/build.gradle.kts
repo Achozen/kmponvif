@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.achozen"
-version = "0.1.7"
+version = "0.1.8"
 
 kotlin {
     android {

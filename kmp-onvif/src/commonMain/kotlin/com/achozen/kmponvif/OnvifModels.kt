@@ -61,6 +61,14 @@ public enum class OnvifAuthMode {
     AUTO,
     BASIC_ONLY,
     DIGEST_ONLY,
+
+    /**
+     * WS-Security UsernameToken: the SHA1 password digest is carried inside the SOAP
+     * `<soap:Header>` instead of using HTTP authentication. This is the ONVIF-standard
+     * mechanism and works on every Ktor engine (including Darwin/iOS, which does not
+     * support HTTP digest auth).
+     */
+    WS_USERNAME_TOKEN,
 }
 
 public enum class StreamProtocol {

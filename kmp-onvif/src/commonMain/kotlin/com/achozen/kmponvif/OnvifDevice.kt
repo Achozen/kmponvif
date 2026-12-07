@@ -25,6 +25,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpointFor(OnvifServiceType.DEVICE),
                 body = OnvifCommands.getDeviceInformation,
                 transportConfig = transportConfig,
+                credentials = credentials,
             ),
         )
 
@@ -35,6 +36,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpointFor(OnvifServiceType.MEDIA),
                 body = OnvifCommands.getProfiles,
                 transportConfig = transportConfig,
+                credentials = credentials,
             ),
         )
 
@@ -61,6 +63,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpoint,
                 body = requestBody,
                 transportConfig = transportConfig,
+                credentials = credentials,
             )
             logger?.debug("getStreamUri: received SOAP response (${responseBody.length} chars)")
             logger?.debug("getStreamUri: raw SOAP response=$responseBody")
@@ -92,6 +95,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpointFor(OnvifServiceType.MEDIA),
                 body = OnvifCommands.getSnapshotUri(profile.token),
                 transportConfig = transportConfig,
+                credentials = credentials,
             ),
         )
         return normalizeReturnedUri(uri, addCredentials)
@@ -104,6 +108,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpointFor(OnvifServiceType.DEVICE),
                 body = OnvifCommands.getHostname,
                 transportConfig = transportConfig,
+                credentials = credentials,
             ),
         )
 
@@ -113,6 +118,7 @@ public class OnvifDevice private constructor(
             endpoint = endpointFor(OnvifServiceType.DEVICE),
             body = OnvifCommands.getSystemDateAndTime,
             transportConfig = transportConfig,
+            credentials = credentials,
         )
     }.isSuccess
 
@@ -129,6 +135,7 @@ public class OnvifDevice private constructor(
                 endpoint = endpointFor(OnvifServiceType.DEVICE),
                 body = OnvifCommands.getServices,
                 transportConfig = transportConfig,
+                credentials = credentials,
             ),
         )
 
@@ -172,6 +179,7 @@ public class OnvifDevice private constructor(
                     endpoint = baseUrl,
                     body = OnvifCommands.getServices,
                     transportConfig = transportConfig,
+                    credentials = credentials,
                 )
                 val parsedServices = parseServices(serviceResponse)
                 val serviceMap = parsedServices.associate { service ->
