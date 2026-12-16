@@ -3,6 +3,7 @@ package com.achozen.kmponvif
 import io.ktor.client.HttpClient
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import kotlin.time.Duration
 
 public class OnvifDevice private constructor(
     private val baseUrl: Url,
@@ -101,6 +102,83 @@ public class OnvifDevice private constructor(
         return normalizeReturnedUri(uri, addCredentials)
     }
 
+    /** True when the device advertises a PTZ service endpoint. */
+    public val supportsPtz: Boolean
+        get() = OnvifServiceType.PTZ.namespaces.any { it in services }
+
+    /**
+     * Starts moving the camera at [velocity] until [stopMove] is called or [timeout] elapses.
+     * Velocity values are in the generic space (-1.0..1.0). Zoom-only moves are allowed.
+     */
+    public suspend fun continuousMove(
+        profile: MediaProfile,
+        velocity: PtzVector,
+        timeout: Duration? = null,
+    ) {
+        executePtz(OnvifCommands.ptzContinuousMove(profile.token, velocity, timeout))
+    }
+
+    /** Starts zooming in (positive [speed]) or out (negative [speed]) until [stopMove] is called. */
+    public suspend fun continuousZoom(
+        profile: MediaProfile,
+        speed: Float,
+        timeout: Duration? = null,
+    ) {
+        continuousMove(profile, PtzVector(zoom = speed), timeout)
+    }
+
+    /** Moves the camera by [translation] relative to its current position. */
+    public suspend fun relativeMove(
+        profile: MediaProfile,
+        translation: PtzVector,
+        speed: PtzVector? = null,
+    ) {
+        executePtz(OnvifCommands.ptzRelativeMove(profile.token, translation, speed))
+    }
+
+    /** Stops any ongoing pan/tilt and/or zoom movement. */
+    public suspend fun stopMove(
+        profile: MediaProfile,
+        panTilt: Boolean = true,
+        zoom: Boolean = true,
+    ) {
+        executePtz(OnvifCommands.ptzStop(profile.token, panTilt, zoom))
+    }
+
+    public suspend fun getPresets(profile: MediaProfile): List<PtzPreset> =
+        parsePtzPresets(executePtz(OnvifCommands.ptzGetPresets(profile.token)))
+
+    public suspend fun gotoPreset(
+        profile: MediaProfile,
+        preset: PtzPreset,
+        speed: PtzVector? = null,
+    ) {
+        gotoPreset(profile, preset.token, speed)
+    }
+
+    public suspend fun gotoPreset(
+        profile: MediaProfile,
+        presetToken: String,
+        speed: PtzVector? = null,
+    ) {
+        executePtz(OnvifCommands.ptzGotoPreset(profile.token, presetToken, speed))
+    }
+
+    /**
+     * Saves the current position as a preset. Pass [presetToken] to overwrite an existing preset,
+     * or leave it null to create a new one. Returns the token of the saved preset.
+     */
+    public suspend fun setPreset(
+        profile: MediaProfile,
+        name: String? = null,
+        presetToken: String? = null,
+    ): String =
+        parseSetPresetToken(executePtz(OnvifCommands.ptzSetPreset(profile.token, name, presetToken)))
+
+    public suspend fun removePreset(profile: MediaProfile, presetToken: String) {
+        executePtz(OnvifCommands.ptzRemovePreset(profile.token, presetToken))
+    }
+
     public suspend fun getHostname(): OnvifHostname =
         parseHostname(
             executeSoap(
@@ -137,6 +215,15 @@ public class OnvifDevice private constructor(
                 transportConfig = transportConfig,
                 credentials = credentials,
             ),
+        )
+
+    private suspend fun executePtz(body: String): String =
+        executeSoap(
+            httpClient = httpClient,
+            endpoint = endpointFor(OnvifServiceType.PTZ),
+            body = body,
+            transportConfig = transportConfig,
+            credentials = credentials,
         )
 
     private fun endpointFor(serviceType: OnvifServiceType): String {

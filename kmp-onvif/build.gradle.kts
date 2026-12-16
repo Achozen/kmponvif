@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.achozen"
-version = "0.1.8"
+version = "0.2.0"
 
 kotlin {
     android {
@@ -45,6 +45,7 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)
+            implementation(libs.kotlinx.coroutines.test)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

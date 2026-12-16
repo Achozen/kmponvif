@@ -13,6 +13,7 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 - Resolve stream and snapshot URIs.
 - Fetch hostname information.
 - Find cameras on the local network with WS-Discovery (Android, iOS, JVM desktop).
+- PTZ control: continuous and relative move, zoom, stop, and presets (list, go to, set, remove).
 
 ## Not in this first cut
 
@@ -23,7 +24,7 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 ## Module
 
 ```kotlin
-implementation("com.achozen:kmp-onvif:0.1.5")
+implementation("com.achozen:kmp-onvif:0.2.0")
 ```
 
 ## Example
@@ -47,6 +48,30 @@ suspend fun loadCamera() {
     device.close()
 }
 ```
+
+## PTZ example
+
+```kotlin
+suspend fun panAround(device: OnvifDevice) {
+    if (!device.supportsPtz) return
+    val profile = device.getProfiles().first { it.canPtz() }
+
+    // Pan right at half speed for up to 2 seconds, then stop.
+    device.continuousMove(profile, PtzVector(pan = 0.5f), timeout = 2.seconds)
+    device.stopMove(profile)
+
+    // Zoom in, then stop zooming only.
+    device.continuousZoom(profile, speed = 0.3f)
+    device.stopMove(profile, panTilt = false, zoom = true)
+
+    // Presets
+    val token = device.setPreset(profile, name = "Front door")
+    val presets = device.getPresets(profile)
+    device.gotoPreset(profile, presets.first { it.token == token })
+}
+```
+
+Values use the ONVIF generic spaces (-1.0..1.0 for velocity and translation).
 
 ## Discovering cameras
 
@@ -101,14 +126,14 @@ repositories {
 }
 
 dependencies {
-    implementation("com.achozen:kmp-onvif:0.1.5")
+    implementation("com.achozen:kmp-onvif:0.2.0")
 }
 ```
 
 If you want to verify the artifact was published, check for:
 
 ```text
-com/achozen/kmp-onvif/0.1.5
+com/achozen/kmp-onvif/0.2.0
 ```
 
 Under your local Maven repository.
