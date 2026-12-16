@@ -166,6 +166,31 @@ class OnvifPtzTest {
     }
 
     @Test
+    fun ptzRequestsCarryWsSecurityCredentials() = runTest {
+        val bodies = mutableListOf<String>()
+        val client = HttpClient(MockEngine) {
+            engine {
+                addHandler { request ->
+                    val body = (request.body as TextContent).text
+                    bodies += body
+                    respond(if (body.contains("GetServices")) servicesResponse else emptyResponse, HttpStatusCode.OK)
+                }
+            }
+        }
+        val device = OnvifDevice.connect(
+            baseUrl = "http://10.0.0.5/onvif/device_service",
+            credentials = OnvifCredentials("admin", "secret"),
+            httpClient = client,
+            transportConfig = OnvifTransportConfig(authMode = OnvifAuthMode.WS_USERNAME_TOKEN),
+        ).device
+
+        device.stopMove(profile)
+
+        val stopBody = bodies.last { it.contains("<Stop ") }
+        assertContains(stopBody, "UsernameToken")
+    }
+
+    @Test
     fun ptzFailsWhenServiceMissing() = runTest {
         val client = HttpClient(MockEngine) {
             engine {

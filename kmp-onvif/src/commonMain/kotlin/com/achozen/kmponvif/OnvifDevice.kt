@@ -223,6 +223,7 @@ public class OnvifDevice private constructor(
             endpoint = endpointFor(OnvifServiceType.PTZ),
             body = body,
             transportConfig = transportConfig,
+            credentials = credentials,
         )
 
     private fun endpointFor(serviceType: OnvifServiceType): String {
