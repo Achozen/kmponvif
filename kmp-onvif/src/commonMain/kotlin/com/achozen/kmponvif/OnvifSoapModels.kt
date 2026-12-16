@@ -130,6 +130,123 @@ internal data class SoapRateControl(
     @XmlElement(true)
     @XmlSerialName("FrameRateLimit", "http://www.onvif.org/ver10/schema", "tt")
     val frameRateLimit: Float? = null,
+    @XmlElement(true)
+    @XmlSerialName("BitrateLimit", "http://www.onvif.org/ver10/schema", "tt")
+    val bitrateLimit: Int? = null,
+)
+
+// Media2 (ver20) GetProfiles response. Profile and Configurations are in the tr2 namespace; the encoder
+// configuration's children are in the tt schema namespace.
+@Serializable
+@XmlSerialName("GetProfilesResponse", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+internal data class GetProfiles2Response(
+    val profiles: List<SoapProfile2>,
+)
+
+@Serializable
+@XmlSerialName("Profiles", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+internal data class SoapProfile2(
+    @XmlElement(false)
+    val token: String,
+    @XmlElement(true)
+    @XmlSerialName("Name", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+    val name: String? = null,
+    val configurations: SoapProfile2Configurations? = null,
+)
+
+@Serializable
+@XmlSerialName("Configurations", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+internal data class SoapProfile2Configurations(
+    val videoEncoder: SoapVideoEncoder2Configuration? = null,
+    val ptz: SoapPtz2Configuration? = null,
+)
+
+@Serializable
+@XmlSerialName("VideoEncoder", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+internal data class SoapVideoEncoder2Configuration(
+    @XmlElement(false)
+    val token: String? = null,
+    @XmlElement(true)
+    @XmlSerialName("Encoding", "http://www.onvif.org/ver10/schema", "tt")
+    val encoding: String? = null,
+    val resolution: SoapResolution? = null,
+    val rateControl: SoapRateControl? = null,
+)
+
+@Serializable
+@XmlSerialName("PTZ", "http://www.onvif.org/ver20/media/wsdl", "tr2")
+internal data class SoapPtz2Configuration(
+    @XmlElement(false)
+    val token: String? = null,
+)
+
+// Media1 (ver10) stream/snapshot responses wrap the URI in trt:MediaUri/tt:Uri.
+@Serializable
+@XmlSerialName("GetStreamUriResponse", "http://www.onvif.org/ver10/media/wsdl", "trt")
+internal data class GetStreamUri1Response(
+    val mediaUri: SoapMediaUri,
+)
+
+@Serializable
+@XmlSerialName("GetSnapshotUriResponse", "http://www.onvif.org/ver10/media/wsdl", "trt")
+internal data class GetSnapshotUri1Response(
+    val mediaUri: SoapMediaUri,
+)
+
+@Serializable
+@XmlSerialName("MediaUri", "http://www.onvif.org/ver10/media/wsdl", "trt")
+internal data class SoapMediaUri(
+    @XmlElement(true)
+    @XmlSerialName("Uri", "http://www.onvif.org/ver10/schema", "tt")
+    val uri: String,
+)
+
+@Serializable
+@XmlSerialName("GetSystemDateAndTimeResponse", "http://www.onvif.org/ver10/device/wsdl", "tds")
+internal data class GetSystemDateAndTimeResponse(
+    val systemDateAndTime: SoapSystemDateAndTime,
+)
+
+@Serializable
+@XmlSerialName("SystemDateAndTime", "http://www.onvif.org/ver10/device/wsdl", "tds")
+internal data class SoapSystemDateAndTime(
+    @XmlSerialName("UTCDateTime", "http://www.onvif.org/ver10/schema", "tt")
+    val utcDateTime: SoapDateTime? = null,
+)
+
+@Serializable
+@XmlSerialName("UTCDateTime", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapDateTime(
+    val time: SoapTime,
+    val date: SoapDate,
+)
+
+@Serializable
+@XmlSerialName("Time", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapTime(
+    @XmlElement(true)
+    @XmlSerialName("Hour", "http://www.onvif.org/ver10/schema", "tt")
+    val hour: Int,
+    @XmlElement(true)
+    @XmlSerialName("Minute", "http://www.onvif.org/ver10/schema", "tt")
+    val minute: Int,
+    @XmlElement(true)
+    @XmlSerialName("Second", "http://www.onvif.org/ver10/schema", "tt")
+    val second: Int,
+)
+
+@Serializable
+@XmlSerialName("Date", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapDate(
+    @XmlElement(true)
+    @XmlSerialName("Year", "http://www.onvif.org/ver10/schema", "tt")
+    val year: Int,
+    @XmlElement(true)
+    @XmlSerialName("Month", "http://www.onvif.org/ver10/schema", "tt")
+    val month: Int,
+    @XmlElement(true)
+    @XmlSerialName("Day", "http://www.onvif.org/ver10/schema", "tt")
+    val day: Int,
 )
 
 @Serializable
