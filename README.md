@@ -23,7 +23,7 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 ## Module
 
 ```kotlin
-implementation("com.achozen:kmp-onvif:0.1.5")
+implementation("com.achozen:kmp-onvif:0.2.0")
 ```
 
 ## Example
@@ -100,7 +100,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.achozen:kmp-onvif:0.1.5")
+    implementation("com.achozen:kmp-onvif:0.2.0")
 }
 ```
 
