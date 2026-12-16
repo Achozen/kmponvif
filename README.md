@@ -12,6 +12,7 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 - Fetch media profiles.
 - Resolve stream and snapshot URIs.
 - Fetch hostname information.
+- PTZ control: continuous and relative move, zoom, stop, and presets (list, go to, set, remove).
 
 ## Not in this first cut
 
@@ -46,6 +47,30 @@ suspend fun loadCamera() {
     device.close()
 }
 ```
+
+## PTZ example
+
+```kotlin
+suspend fun panAround(device: OnvifDevice) {
+    if (!device.supportsPtz) return
+    val profile = device.getProfiles().first { it.canPtz() }
+
+    // Pan right at half speed for up to 2 seconds, then stop.
+    device.continuousMove(profile, PtzVector(pan = 0.5f), timeout = 2.seconds)
+    device.stopMove(profile)
+
+    // Zoom in, then stop zooming only.
+    device.continuousZoom(profile, speed = 0.3f)
+    device.stopMove(profile, panTilt = false, zoom = true)
+
+    // Presets
+    val token = device.setPreset(profile, name = "Front door")
+    val presets = device.getPresets(profile)
+    device.gotoPreset(profile, presets.first { it.token == token })
+}
+```
+
+Values use the ONVIF generic spaces (-1.0..1.0 for velocity and translation).
 
 ## Build
 

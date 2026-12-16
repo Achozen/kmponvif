@@ -88,6 +88,15 @@ internal data class SoapProfile(
     val name: String? = null,
     @XmlSerialName("VideoEncoderConfiguration", "http://www.onvif.org/ver10/schema", "tt")
     val videoEncoderConfiguration: SoapVideoEncoderConfiguration? = null,
+    @XmlSerialName("PTZConfiguration", "http://www.onvif.org/ver10/schema", "tt")
+    val ptzConfiguration: SoapPtzConfiguration? = null,
+)
+
+@Serializable
+@XmlSerialName("PTZConfiguration", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapPtzConfiguration(
+    @XmlElement(false)
+    val token: String? = null,
 )
 
 @Serializable
@@ -154,4 +163,55 @@ internal data class SoapHostnameInformation(
     @XmlElement(true)
     @XmlSerialName("Name", "http://www.onvif.org/ver10/schema", "tt")
     val name: String? = null,
+)
+
+@Serializable
+@XmlSerialName("GetPresetsResponse", "http://www.onvif.org/ver20/ptz/wsdl", "tptz")
+internal data class GetPresetsResponse(
+    val presets: List<SoapPtzPreset> = emptyList(),
+)
+
+@Serializable
+@XmlSerialName("Preset", "http://www.onvif.org/ver20/ptz/wsdl", "tptz")
+internal data class SoapPtzPreset(
+    @XmlElement(false)
+    val token: String,
+    @XmlElement(true)
+    @XmlSerialName("Name", "http://www.onvif.org/ver10/schema", "tt")
+    val name: String? = null,
+    @XmlSerialName("PTZPosition", "http://www.onvif.org/ver10/schema", "tt")
+    val position: SoapPtzVector? = null,
+)
+
+@Serializable
+@XmlSerialName("PTZPosition", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapPtzVector(
+    @XmlSerialName("PanTilt", "http://www.onvif.org/ver10/schema", "tt")
+    val panTilt: SoapVector2D? = null,
+    @XmlSerialName("Zoom", "http://www.onvif.org/ver10/schema", "tt")
+    val zoom: SoapVector1D? = null,
+)
+
+@Serializable
+@XmlSerialName("PanTilt", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapVector2D(
+    @XmlElement(false)
+    val x: Float,
+    @XmlElement(false)
+    val y: Float,
+)
+
+@Serializable
+@XmlSerialName("Zoom", "http://www.onvif.org/ver10/schema", "tt")
+internal data class SoapVector1D(
+    @XmlElement(false)
+    val x: Float,
+)
+
+@Serializable
+@XmlSerialName("SetPresetResponse", "http://www.onvif.org/ver20/ptz/wsdl", "tptz")
+internal data class SetPresetResponse(
+    @XmlElement(true)
+    @XmlSerialName("PresetToken", "http://www.onvif.org/ver20/ptz/wsdl", "tptz")
+    val presetToken: String,
 )
