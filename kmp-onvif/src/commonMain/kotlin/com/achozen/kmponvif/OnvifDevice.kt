@@ -3,6 +3,8 @@ package com.achozen.kmponvif
 import io.ktor.client.HttpClient
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import io.ktor.util.date.getTimeMillis
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 
 public class OnvifDevice private constructor(
@@ -13,7 +15,12 @@ public class OnvifDevice private constructor(
     private val ownsHttpClient: Boolean,
     private val logger: OnvifLogger?,
     private val transportConfig: OnvifTransportConfig,
+    private val clockOffsetSeconds: Long,
 ) {
+    /** Media2 (ver20) when the device advertises it, otherwise Media1 (ver10). */
+    private val mediaVersion: MediaServiceVersion =
+        if (services.containsKey(MEDIA2_NAMESPACE)) MediaServiceVersion.MEDIA2 else MediaServiceVersion.MEDIA1
+
     public suspend fun getServices(): List<OnvifService> =
         requestDeviceServices().also {
             logger?.debug("Loaded ${it.size} ONVIF services")
@@ -21,25 +28,16 @@ public class OnvifDevice private constructor(
 
     public suspend fun getDeviceInformation(): OnvifDeviceInformation =
         parseDeviceInformation(
-            executeSoap(
-                httpClient = httpClient,
-                endpoint = endpointFor(OnvifServiceType.DEVICE),
-                body = OnvifCommands.getDeviceInformation,
-                transportConfig = transportConfig,
-                credentials = credentials,
-            ),
+            soap(endpointFor(OnvifServiceType.DEVICE), OnvifCommands.getDeviceInformation),
         )
 
     public suspend fun getProfiles(): List<MediaProfile> =
-        parseProfiles(
-            executeSoap(
-                httpClient = httpClient,
-                endpoint = endpointFor(OnvifServiceType.MEDIA),
-                body = OnvifCommands.getProfiles,
-                transportConfig = transportConfig,
-                credentials = credentials,
-            ),
-        )
+        soap(endpointFor(OnvifServiceType.MEDIA), OnvifCommands.getProfiles(mediaVersion)).let { response ->
+            when (mediaVersion) {
+                MediaServiceVersion.MEDIA1 -> parseProfiles(response)
+                MediaServiceVersion.MEDIA2 -> parseProfiles2(response)
+            }
+        }
 
     public suspend fun getStreamUri(
         profile: MediaProfile,
@@ -53,24 +51,21 @@ public class OnvifDevice private constructor(
         val endpoint = endpointFor(OnvifServiceType.MEDIA)
         logger?.debug("getStreamUri: resolved media endpoint=$endpoint")
 
-        val requestBody = OnvifCommands.getStreamUri(profile.token, protocol)
+        val requestBody = OnvifCommands.getStreamUri(mediaVersion, profile.token, protocol)
         logger?.debug("getStreamUri: built SOAP request body (${requestBody.length} chars)")
 
         var responseBody: String? = null
         return try {
             logger?.debug("getStreamUri: sending SOAP request")
-            responseBody = executeSoap(
-                httpClient = httpClient,
-                endpoint = endpoint,
-                body = requestBody,
-                transportConfig = transportConfig,
-                credentials = credentials,
-            )
+            responseBody = soap(endpoint, requestBody)
             logger?.debug("getStreamUri: received SOAP response (${responseBody.length} chars)")
             logger?.debug("getStreamUri: raw SOAP response=$responseBody")
 
             logger?.debug("getStreamUri: parsing stream URI from SOAP response")
-            val uri = parseStreamUri(responseBody)
+            val uri = when (mediaVersion) {
+                MediaServiceVersion.MEDIA1 -> parseStreamUri1(responseBody)
+                MediaServiceVersion.MEDIA2 -> parseStreamUri(responseBody)
+            }
             logger?.debug("getStreamUri: parsed raw stream URI=$uri")
 
             logger?.debug("getStreamUri: normalizing returned URI")
@@ -90,15 +85,11 @@ public class OnvifDevice private constructor(
         profile: MediaProfile,
         addCredentials: Boolean = false,
     ): String {
-        val uri = parseSnapshotUri(
-            executeSoap(
-                httpClient = httpClient,
-                endpoint = endpointFor(OnvifServiceType.MEDIA),
-                body = OnvifCommands.getSnapshotUri(profile.token),
-                transportConfig = transportConfig,
-                credentials = credentials,
-            ),
-        )
+        val response = soap(endpointFor(OnvifServiceType.MEDIA), OnvifCommands.getSnapshotUri(mediaVersion, profile.token))
+        val uri = when (mediaVersion) {
+            MediaServiceVersion.MEDIA1 -> parseSnapshotUri1(response)
+            MediaServiceVersion.MEDIA2 -> parseSnapshotUri(response)
+        }
         return normalizeReturnedUri(uri, addCredentials)
     }
 
@@ -181,23 +172,11 @@ public class OnvifDevice private constructor(
 
     public suspend fun getHostname(): OnvifHostname =
         parseHostname(
-            executeSoap(
-                httpClient = httpClient,
-                endpoint = endpointFor(OnvifServiceType.DEVICE),
-                body = OnvifCommands.getHostname,
-                transportConfig = transportConfig,
-                credentials = credentials,
-            ),
+            soap(endpointFor(OnvifServiceType.DEVICE), OnvifCommands.getHostname),
         )
 
     public suspend fun isReachable(): Boolean = runCatching {
-        executeSoap(
-            httpClient = httpClient,
-            endpoint = endpointFor(OnvifServiceType.DEVICE),
-            body = OnvifCommands.getSystemDateAndTime,
-            transportConfig = transportConfig,
-            credentials = credentials,
-        )
+        soap(endpointFor(OnvifServiceType.DEVICE), OnvifCommands.getSystemDateAndTime)
     }.isSuccess
 
     public fun close() {
@@ -208,22 +187,20 @@ public class OnvifDevice private constructor(
 
     private suspend fun requestDeviceServices(): List<OnvifService> =
         parseServices(
-            executeSoap(
-                httpClient = httpClient,
-                endpoint = endpointFor(OnvifServiceType.DEVICE),
-                body = OnvifCommands.getServices,
-                transportConfig = transportConfig,
-                credentials = credentials,
-            ),
+            soap(endpointFor(OnvifServiceType.DEVICE), OnvifCommands.getServices),
         )
 
-    private suspend fun executePtz(body: String): String =
+    private suspend fun executePtz(body: String): String = soap(endpointFor(OnvifServiceType.PTZ), body)
+
+    /** Every device call goes through here, so all of them (PTZ included) are signed the same way. */
+    private suspend fun soap(endpoint: String, body: String): String =
         executeSoap(
             httpClient = httpClient,
-            endpoint = endpointFor(OnvifServiceType.PTZ),
+            endpoint = endpoint,
             body = body,
             transportConfig = transportConfig,
             credentials = credentials,
+            clockOffsetSeconds = clockOffsetSeconds,
         )
 
     private fun endpointFor(serviceType: OnvifServiceType): String {
@@ -247,6 +224,8 @@ public class OnvifDevice private constructor(
         }.buildString()
 
     public companion object {
+        private const val MEDIA2_NAMESPACE = "http://www.onvif.org/ver20/media/wsdl"
+
         public suspend fun connect(
             baseUrl: String,
             credentials: OnvifCredentials? = null,
@@ -261,12 +240,23 @@ public class OnvifDevice private constructor(
             )
             val ownsClient = httpClient == null
             return try {
+                val clockOffsetSeconds =
+                    if (
+                        credentials != null &&
+                        transportConfig.authMode == OnvifAuthMode.WS_USERNAME_TOKEN &&
+                        transportConfig.syncClockWithDevice
+                    ) {
+                        measureClockOffset(client, baseUrl, transportConfig, logger)
+                    } else {
+                        0L
+                    }
                 val serviceResponse = executeSoap(
                     httpClient = client,
                     endpoint = baseUrl,
                     body = OnvifCommands.getServices,
                     transportConfig = transportConfig,
                     credentials = credentials,
+                    clockOffsetSeconds = clockOffsetSeconds,
                 )
                 val parsedServices = parseServices(serviceResponse)
                 val serviceMap = parsedServices.associate { service ->
@@ -280,6 +270,7 @@ public class OnvifDevice private constructor(
                     ownsHttpClient = ownsClient,
                     logger = logger,
                     transportConfig = transportConfig,
+                    clockOffsetSeconds = clockOffsetSeconds,
                 )
                 OnvifConnectResult(device = device, services = parsedServices)
             } catch (error: Throwable) {
@@ -288,6 +279,37 @@ public class OnvifDevice private constructor(
                 }
                 throw error
             }
+        }
+    
+        /**
+         * Device clock minus local clock, in seconds. GetSystemDateAndTime needs no login, so it is sent
+         * unsigned. Best effort: returns 0 if the device doesn't answer or reports no UTC time.
+         */
+        private suspend fun measureClockOffset(
+            client: HttpClient,
+            baseUrl: String,
+            transportConfig: OnvifTransportConfig,
+            logger: OnvifLogger?,
+        ): Long = try {
+            val response = executeSoap(
+                httpClient = client,
+                endpoint = baseUrl,
+                body = OnvifCommands.getSystemDateAndTime,
+                transportConfig = transportConfig,
+            )
+            val deviceUtc = parseSystemDateAndTimeUtc(response)
+            if (deviceUtc == null) {
+                0L
+            } else {
+                (deviceUtc - getTimeMillis() / 1000).also {
+                    logger?.debug("WS-Security: device clock offset is $it s")
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            logger?.debug("WS-Security: could not read device clock (${error.message}), assuming no offset")
+            0L
         }
     }
 }

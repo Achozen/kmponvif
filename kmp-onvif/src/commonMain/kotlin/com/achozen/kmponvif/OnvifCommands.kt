@@ -25,9 +25,17 @@ internal object OnvifCommands {
             "<GetDeviceInformation xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/>" +
             envelopeEnd
 
-    const val getProfiles: String =
+    private const val media1Ns = "http://www.onvif.org/ver10/media/wsdl"
+    private const val media2Ns = "http://www.onvif.org/ver20/media/wsdl"
+
+    fun getProfiles(version: MediaServiceVersion): String =
         soapHeader +
-            "<GetProfiles xmlns=\"http://www.onvif.org/ver10/media/wsdl\"/>" +
+            when (version) {
+                MediaServiceVersion.MEDIA1 -> "<GetProfiles xmlns=\"$media1Ns\"/>"
+                // Media2 only returns configurations for the types asked for; without <Type> the
+                // profiles come back with just their name and token.
+                MediaServiceVersion.MEDIA2 -> "<GetProfiles xmlns=\"$media2Ns\"><Type>All</Type></GetProfiles>"
+            } +
             envelopeEnd
 
     const val getHostname: String =
@@ -40,12 +48,24 @@ internal object OnvifCommands {
             "<GetSystemDateAndTime xmlns=\"http://www.onvif.org/ver10/device/wsdl\"/>" +
             envelopeEnd
 
-    fun getStreamUri(profileToken: String, protocol: StreamProtocol): String =
+    fun getStreamUri(version: MediaServiceVersion, profileToken: String, protocol: StreamProtocol): String =
         soapHeader +
-            "<GetStreamUri xmlns=\"http://www.onvif.org/ver20/media/wsdl\">" +
-            "<Protocol>${protocol.name}</Protocol>" +
-            "<ProfileToken>$profileToken</ProfileToken>" +
-            "</GetStreamUri>" +
+            when (version) {
+                MediaServiceVersion.MEDIA1 ->
+                    "<GetStreamUri xmlns=\"$media1Ns\">" +
+                        "<StreamSetup>" +
+                        "<Stream xmlns=\"$schemaNs\">RTP-Unicast</Stream>" +
+                        "<Transport xmlns=\"$schemaNs\"><Protocol>${protocol.name}</Protocol></Transport>" +
+                        "</StreamSetup>" +
+                        "<ProfileToken>${escapeXml(profileToken)}</ProfileToken>" +
+                        "</GetStreamUri>"
+
+                MediaServiceVersion.MEDIA2 ->
+                    "<GetStreamUri xmlns=\"$media2Ns\">" +
+                        "<Protocol>${protocol.name}</Protocol>" +
+                        "<ProfileToken>${escapeXml(profileToken)}</ProfileToken>" +
+                        "</GetStreamUri>"
+            } +
             envelopeEnd
 
     private const val ptzNs = "http://www.onvif.org/ver20/ptz/wsdl"
@@ -125,7 +145,7 @@ internal object OnvifCommands {
         return "<$elementName>$panTilt$zoom</$elementName>"
     }
 
-    private fun escapeXml(value: String): String =
+    internal fun escapeXml(value: String): String =
         buildString(value.length) {
             value.forEach { char ->
                 when (char) {
@@ -139,10 +159,20 @@ internal object OnvifCommands {
             }
         }
 
-    fun getSnapshotUri(profileToken: String): String =
-        soapHeader +
-            "<GetSnapshotUri xmlns=\"http://www.onvif.org/ver20/media/wsdl\">" +
-            "<ProfileToken>$profileToken</ProfileToken>" +
+    fun getSnapshotUri(version: MediaServiceVersion, profileToken: String): String {
+        val namespace = when (version) {
+            MediaServiceVersion.MEDIA1 -> media1Ns
+            MediaServiceVersion.MEDIA2 -> media2Ns
+        }
+        return soapHeader +
+            "<GetSnapshotUri xmlns=\"$namespace\">" +
+            "<ProfileToken>${escapeXml(profileToken)}</ProfileToken>" +
             "</GetSnapshotUri>" +
             envelopeEnd
+    }
+}
+
+internal enum class MediaServiceVersion {
+    MEDIA1,
+    MEDIA2,
 }

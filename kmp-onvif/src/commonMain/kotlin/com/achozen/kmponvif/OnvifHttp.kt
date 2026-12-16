@@ -79,6 +79,7 @@ internal suspend fun executeSoap(
     body: String,
     transportConfig: OnvifTransportConfig = OnvifTransportConfig(),
     credentials: OnvifCredentials? = null,
+    clockOffsetSeconds: Long = 0,
 ): String {
     var attempt = 0
     while (true) {
@@ -86,7 +87,7 @@ internal suspend fun executeSoap(
             // Inject a fresh WS-Security header (new nonce + timestamp) on every attempt.
             val requestBody =
                 if (transportConfig.authMode == OnvifAuthMode.WS_USERNAME_TOKEN && credentials != null) {
-                    body.replaceFirst("<soap:Body>", OnvifWsSecurity.buildHeader(credentials) + "<soap:Body>")
+                    body.replaceFirst("<soap:Body>", OnvifWsSecurity.buildHeader(credentials, clockOffsetSeconds) + "<soap:Body>")
                 } else {
                     body
                 }
@@ -101,6 +102,9 @@ internal suspend fun executeSoap(
                 response.status.value in 200..299 -> response.bodyAsText()
                 response.status == HttpStatusCode.Unauthorized -> throw OnvifUnauthorizedException()
                 response.status == HttpStatusCode.Forbidden -> throw OnvifForbiddenException()
+                // WS-Security failures come back as a SOAP fault (usually HTTP 400 or 500) with the
+                // ter:NotAuthorized subcode rather than as HTTP 401.
+                isNotAuthorizedFault(response.bodyAsText()) -> throw OnvifUnauthorizedException()
                 else -> throw OnvifInvalidResponseException("Invalid response from device: ${response.status}")
             }
         } catch (error: Throwable) {
@@ -123,6 +127,9 @@ internal suspend fun executeSoap(
         }
     }
 }
+
+internal fun isNotAuthorizedFault(body: String): Boolean =
+    body.contains("Fault") && body.contains("NotAuthorized")
 
 private val soapContentType: ContentType =
     ContentType(

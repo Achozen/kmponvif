@@ -55,13 +55,39 @@ internal fun parseProfiles(xml: String): List<MediaProfile> =
             width = it.videoEncoderConfiguration?.resolution?.width,
             height = it.videoEncoderConfiguration?.resolution?.height,
             fps = it.videoEncoderConfiguration?.rateControl?.frameRateLimit?.toInt(),
+            bitrateKbps = it.videoEncoderConfiguration?.rateControl?.bitrateLimit,
             ptzConfigurationToken = it.ptzConfiguration?.token,
+        )
+    }
+
+internal fun parseProfiles2(xml: String): List<MediaProfile> =
+    parseSoap<GetProfiles2Response>(xml).profiles.map {
+        val encoder = it.configurations?.videoEncoder
+        MediaProfile(
+            token = it.token,
+            name = it.name,
+            videoEncoding = encoder?.encoding,
+            width = encoder?.resolution?.width,
+            height = encoder?.resolution?.height,
+            fps = encoder?.rateControl?.frameRateLimit?.toInt(),
+            bitrateKbps = encoder?.rateControl?.bitrateLimit,
+            ptzConfigurationToken = it.configurations?.ptz?.token,
         )
     }
 
 internal fun parseStreamUri(xml: String): String = parseSoap<GetStreamUriResponse>(xml).uri
 
 internal fun parseSnapshotUri(xml: String): String = parseSoap<GetSnapshotUriResponse>(xml).uri
+
+internal fun parseStreamUri1(xml: String): String = parseSoap<GetStreamUri1Response>(xml).mediaUri.uri
+
+internal fun parseSnapshotUri1(xml: String): String = parseSoap<GetSnapshotUri1Response>(xml).mediaUri.uri
+
+/** Device UTC clock as epoch seconds, or null if the device did not report a UTC time. */
+internal fun parseSystemDateAndTimeUtc(xml: String): Long? {
+    val utc = parseSoap<GetSystemDateAndTimeResponse>(xml).systemDateAndTime.utcDateTime ?: return null
+    return utcEpochSeconds(utc.date.year, utc.date.month, utc.date.day, utc.time.hour, utc.time.minute, utc.time.second)
+}
 
 internal fun parseHostname(xml: String): OnvifHostname {
     val response = parseSoap<GetHostnameResponse>(xml).hostnameInformation
