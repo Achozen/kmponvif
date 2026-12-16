@@ -107,7 +107,7 @@ dependencies {
 If you want to verify the artifact was published, check for:
 
 ```text
-com/achozen/kmp-onvif/0.1.5
+com/achozen/kmp-onvif/0.2.0
 ```
 
 Under your local Maven repository.
