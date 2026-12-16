@@ -38,7 +38,7 @@ camera reports them.
 ## Module
 
 ```kotlin
-implementation("com.achozen:kmp-onvif:0.3.0")
+implementation("com.achozen:kmp-onvif:0.3.1")
 ```
 
 ## Example
@@ -108,9 +108,16 @@ answers. Platform notes:
 
 - **Android**: the app needs the `INTERNET` permission. The probe goes out on the default
   network, so a phone on Wi-Fi without internet may route it over mobile data instead.
-- **iOS 14+**: the app needs the `com.apple.developer.networking.multicast` entitlement
-  (request it from Apple) and an `NSLocalNetworkUsageDescription` entry in `Info.plist`.
-  Without the entitlement, `discover()` throws `OnvifDiscoveryException`.
+- **iOS 14+**: the app needs an `NSLocalNetworkUsageDescription` entry in `Info.plist`.
+  Multicast also needs the `com.apple.developer.networking.multicast` entitlement (request it
+  from Apple). Without it the multicast send fails and discovery falls back to a unicast sweep
+  (below), which only needs the Local Network permission.
+
+When multicast can't be sent, `discover()` probes every address on the local IPv4 subnet
+directly (`subnetScan = OnvifSubnetScan.WHEN_MULTICAST_UNAVAILABLE`, the default; subnets wider
+than /24 are limited to the /24 around the device). `unicastHosts` adds addresses that are
+always probed directly, such as cameras the app already knows; that reaches them even where
+multicast doesn't, for example from the Android emulator.
 
 ## Build
 
@@ -140,14 +147,14 @@ repositories {
 }
 
 dependencies {
-    implementation("com.achozen:kmp-onvif:0.3.0")
+    implementation("com.achozen:kmp-onvif:0.3.1")
 }
 ```
 
 If you want to verify the artifact was published, check for:
 
 ```text
-com/achozen/kmp-onvif/0.3.0
+com/achozen/kmp-onvif/0.3.1
 ```
 
 Under your local Maven repository.

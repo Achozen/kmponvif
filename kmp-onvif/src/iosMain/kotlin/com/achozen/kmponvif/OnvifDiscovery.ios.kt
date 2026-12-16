@@ -3,6 +3,14 @@ package com.achozen.kmponvif
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.CPointerVar
+import kotlinx.cinterop.pointed
+import platform.posix.IFF_LOOPBACK
+import platform.posix.IFF_UP
+import platform.darwin.freeifaddrs
+import platform.darwin.getifaddrs
+import platform.darwin.ifaddrs
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -46,12 +54,15 @@ internal actual val isMulticastDiscoverySupported: Boolean = true
 
 // NOTE: on iOS 14+ an app must hold the com.apple.developer.networking.multicast entitlement
 // (requested from Apple) to send multicast with BSD sockets, and must declare
-// NSLocalNetworkUsageDescription in Info.plist. Without the entitlement sendto() fails and
-// discover() throws OnvifDiscoveryException.
+// NSLocalNetworkUsageDescription in Info.plist. Without the entitlement the multicast sendto()
+// fails with EHOSTUNREACH; discovery then falls back to unicast probes (see OnvifSubnetScan),
+// which only need the Local Network permission.
 @OptIn(ExperimentalForeignApi::class)
-internal actual suspend fun multicastProbe(
-    payloads: List<ByteArray>,
+internal actual suspend fun probeAndCollect(
+    multicastPayloads: List<ByteArray>,
+    unicastPlan: (multicastFailed: Boolean) -> List<Pair<String, ByteArray>>,
     timeoutMillis: Long,
+    onMulticastError: (String) -> Unit,
 ): List<ReceivedDatagram> = withContext(Dispatchers.IO) {
     val fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
     if (fd < 0) throw OnvifDiscoveryException("WS-Discovery socket() failed: ${errnoMessage()}")
@@ -73,9 +84,9 @@ internal actual suspend fun multicastProbe(
             target.sin_len = sizeOf<sockaddr_in>().convert()
             target.sin_family = AF_INET.convert()
             target.sin_port = WS_DISCOVERY_PORT.toNetworkOrder()
-            target.sin_addr.s_addr = inet_addr(WS_DISCOVERY_ADDRESS)
 
-            payloads.forEach { payload ->
+            fun sendTo(address: String, payload: ByteArray): Boolean {
+                target.sin_addr.s_addr = inet_addr(address)
                 val sent = payload.usePinned { pinned ->
                     sendto(
                         fd,
@@ -86,10 +97,24 @@ internal actual suspend fun multicastProbe(
                         sizeOf<sockaddr_in>().convert(),
                     )
                 }
-                if (sent < 0) {
-                    throw OnvifDiscoveryException("WS-Discovery sendto() failed: ${errnoMessage()}")
+                return sent >= 0
+            }
+
+            var multicastError: String? = null
+            for (payload in multicastPayloads) {
+                if (!sendTo(WS_DISCOVERY_ADDRESS, payload)) {
+                    multicastError = errnoMessage()
+                    break
                 }
             }
+            if (multicastError != null) onMulticastError(multicastError)
+
+            val unicast = unicastPlan(multicastError != null)
+            if (multicastError != null && unicast.isEmpty()) {
+                throw OnvifDiscoveryException("WS-Discovery sendto() failed: $multicastError")
+            }
+            // A host that can't be reached just fails its own sendto; the sweep goes on.
+            unicast.forEach { (host, payload) -> sendTo(host, payload) }
 
             val deadline = TimeSource.Monotonic.markNow() + timeoutMillis.milliseconds
             val buffer = ByteArray(65_535)
@@ -120,9 +145,41 @@ internal actual suspend fun multicastProbe(
     received
 }
 
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun localIpv4Networks(): List<Ipv4Network> = memScoped {
+    val list = alloc<CPointerVar<ifaddrs>>()
+    if (getifaddrs(list.ptr) != 0) return@memScoped emptyList()
+    val networks = mutableListOf<Ipv4Network>()
+    try {
+        var current: CPointer<ifaddrs>? = list.value
+        while (current != null) {
+            val entry = current.pointed
+            val flags = entry.ifa_flags.toInt()
+            val addr = entry.ifa_addr
+            val mask = entry.ifa_netmask
+            if (addr != null && mask != null &&
+                addr.pointed.sa_family.toInt() == AF_INET &&
+                flags and IFF_UP != 0 && flags and IFF_LOOPBACK == 0
+            ) {
+                val ip = swapBytes(addr.reinterpret<sockaddr_in>().pointed.sin_addr.s_addr)
+                val netmask = swapBytes(mask.reinterpret<sockaddr_in>().pointed.sin_addr.s_addr)
+                networks.add(Ipv4Network(ip, netmask.countOneBits()))
+            }
+            current = entry.ifa_next
+        }
+    } finally {
+        freeifaddrs(list.value)
+    }
+    networks
+}
+
+// s_addr is in network order; iOS devices are little-endian.
+private fun swapBytes(value: UInt): UInt =
+    ((value and 0xFFu) shl 24) or ((value and 0xFF00u) shl 8) or
+        ((value shr 8) and 0xFF00u) or ((value shr 24) and 0xFFu)
+
 // iOS devices are little-endian, so swap to network (big-endian) byte order.
 private fun Int.toNetworkOrder(): UShort = (((this and 0xFF) shl 8) or ((this shr 8) and 0xFF)).toUShort()
 
 @OptIn(ExperimentalForeignApi::class)
 private fun errnoMessage(): String = "errno=$errno (${strerror(errno)?.toKString()})"
-
