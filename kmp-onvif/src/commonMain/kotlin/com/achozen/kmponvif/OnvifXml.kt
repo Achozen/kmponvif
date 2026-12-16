@@ -52,6 +52,10 @@ internal fun parseProfiles(xml: String): List<MediaProfile> =
             token = it.token,
             name = it.name,
             videoEncoding = it.videoEncoderConfiguration?.encoding,
+            width = it.videoEncoderConfiguration?.resolution?.width,
+            height = it.videoEncoderConfiguration?.resolution?.height,
+            fps = it.videoEncoderConfiguration?.rateControl?.frameRateLimit?.toInt(),
+            ptzConfigurationToken = it.ptzConfiguration?.token,
         )
     }
 
@@ -63,3 +67,20 @@ internal fun parseHostname(xml: String): OnvifHostname {
     val response = parseSoap<GetHostnameResponse>(xml).hostnameInformation
     return OnvifHostname(fromDhcp = response.fromDhcp, name = response.name)
 }
+
+internal fun parsePtzPresets(xml: String): List<PtzPreset> =
+    parseSoap<GetPresetsResponse>(xml).presets.map { preset ->
+        PtzPreset(
+            token = preset.token,
+            name = preset.name,
+            position = preset.position?.let { position ->
+                PtzVector(
+                    pan = position.panTilt?.x,
+                    tilt = position.panTilt?.y,
+                    zoom = position.zoom?.x,
+                )
+            },
+        )
+    }
+
+internal fun parseSetPresetToken(xml: String): String = parseSoap<SetPresetResponse>(xml).presetToken

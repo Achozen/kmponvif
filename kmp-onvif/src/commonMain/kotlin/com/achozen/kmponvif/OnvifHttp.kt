@@ -35,7 +35,9 @@ internal fun createDefaultHttpClient(
             connectTimeoutMillis = transportConfig.connectTimeoutMillis
             socketTimeoutMillis = transportConfig.socketTimeoutMillis
         }
-        if (credentials != null) {
+        // WS_USERNAME_TOKEN carries credentials inside the SOAP header (see executeSoap),
+        // so no HTTP-level Auth plugin is installed for that mode.
+        if (credentials != null && transportConfig.authMode != OnvifAuthMode.WS_USERNAME_TOKEN) {
             install(Auth) {
                 if (transportConfig.authMode != OnvifAuthMode.DIGEST_ONLY) {
                     basic {
@@ -76,16 +78,24 @@ internal suspend fun executeSoap(
     endpoint: String,
     body: String,
     transportConfig: OnvifTransportConfig = OnvifTransportConfig(),
+    credentials: OnvifCredentials? = null,
 ): String {
     var attempt = 0
     while (true) {
         try {
+            // Inject a fresh WS-Security header (new nonce + timestamp) on every attempt.
+            val requestBody =
+                if (transportConfig.authMode == OnvifAuthMode.WS_USERNAME_TOKEN && credentials != null) {
+                    body.replaceFirst("<soap:Body>", OnvifWsSecurity.buildHeader(credentials) + "<soap:Body>")
+                } else {
+                    body
+                }
             val response = httpClient.post(endpoint) {
                 contentType(soapContentType)
                 if (transportConfig.closeConnections) {
                     header(HttpHeaders.Connection, "close")
                 }
-                setBody(body)
+                setBody(requestBody)
             }
             return when {
                 response.status.value in 200..299 -> response.bodyAsText()

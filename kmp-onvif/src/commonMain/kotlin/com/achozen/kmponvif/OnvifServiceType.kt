@@ -14,4 +14,9 @@ public enum class OnvifServiceType(
             "http://www.onvif.org/ver10/media/wsdl",
         ),
     ),
+    PTZ(
+        namespaces = listOf(
+            "http://www.onvif.org/ver20/ptz/wsdl",
+        ),
+    ),
 }

@@ -6,10 +6,10 @@ plugins {
 }
 
 group = "com.achozen"
-version = "0.1.5"
+version = "0.2.0"
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "com.achozen.kmponvif"
         compileSdk = 36
         minSdk = 24
@@ -19,9 +19,16 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    jvm()
+
     js(IR) {
         browser()
         nodejs()
+    }
+
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser()
     }
 
     explicitApi()
@@ -38,6 +45,7 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)
+            implementation(libs.kotlinx.coroutines.test)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
@@ -45,7 +53,13 @@ kotlin {
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
+        jvmMain.dependencies {
+            implementation(libs.ktor.client.cio)
+        }
         jsMain.dependencies {
+            implementation(libs.ktor.client.js)
+        }
+        wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)
         }
     }
