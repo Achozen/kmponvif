@@ -38,7 +38,7 @@ camera reports them.
 ## Module
 
 ```kotlin
-implementation("com.achozen:kmp-onvif:0.2.0")
+implementation("com.achozen:kmp-onvif:0.3.0")
 ```
 
 ## Example
@@ -140,14 +140,14 @@ repositories {
 }
 
 dependencies {
-    implementation("com.achozen:kmp-onvif:0.2.0")
+    implementation("com.achozen:kmp-onvif:0.3.0")
 }
 ```
 
 If you want to verify the artifact was published, check for:
 
 ```text
-com/achozen/kmp-onvif/0.2.0
+com/achozen/kmp-onvif/0.3.0
 ```
 
 Under your local Maven repository.
