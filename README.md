@@ -15,6 +15,20 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 - Find cameras on the local network with WS-Discovery (Android, iOS, JVM desktop).
 - PTZ control: continuous and relative move, zoom, stop, and presets (list, go to, set, remove).
 
+## Authentication
+
+`OnvifTransportConfig.authMode` picks HTTP Basic/Digest (`AUTO`, `BASIC_ONLY`, `DIGEST_ONLY`) or
+`WS_USERNAME_TOKEN`, which signs every SOAP request with a WS-Security UsernameToken (password digest).
+In WS-Security mode the library first reads the camera clock (unauthenticated `GetSystemDateAndTime`) and
+uses the camera's time in the token, because cameras reject tokens when the clocks differ. Turn that off
+with `syncClockWithDevice = false`.
+
+## Media service versions
+
+Media calls (profiles, stream URI, snapshot URI) use Media2 (ver20) when the camera advertises it and
+Media1 (ver10) otherwise. Profiles include encoding, `width`/`height`, `fps` and `bitrateKbps` when the
+camera reports them.
+
 ## Not in this first cut
 
 - WS-Discovery on JS and Wasm (browsers cannot open UDP sockets; Node is not wired up yet).

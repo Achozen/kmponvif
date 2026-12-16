@@ -71,4 +71,12 @@ class OnvifWsSecurityTest {
         // Random nonce per call -> the two headers must differ.
         assertTrue(first != second)
     }
+
+    @Test
+    fun formatsAndParsesUtcTimestamps() {
+        assertEquals("2026-12-16T13:08:37Z", OnvifWsSecurity.formatUtcTimestamp(1_797_426_517_000))
+        assertEquals("1970-01-01T00:00:00Z", OnvifWsSecurity.formatUtcTimestamp(0))
+        assertEquals(1_797_426_517, utcEpochSeconds(2026, 12, 16, 13, 8, 37))
+        assertEquals(1_709_251_199, utcEpochSeconds(2024, 2, 29, 23, 59, 59))
+    }
 }

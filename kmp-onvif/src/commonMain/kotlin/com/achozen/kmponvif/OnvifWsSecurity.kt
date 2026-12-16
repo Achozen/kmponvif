@@ -1,6 +1,7 @@
 package com.achozen.kmponvif
 
 import io.ktor.util.date.GMTDate
+import io.ktor.util.date.getTimeMillis
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.random.Random
@@ -22,10 +23,13 @@ internal object OnvifWsSecurity {
     private const val BASE64_ENCODING_TYPE =
         "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary"
 
-    /** Builds a fresh header (new nonce + current timestamp) for a single request. */
-    fun buildHeader(credentials: OnvifCredentials): String {
+    /**
+     * Builds a fresh header (new nonce + current timestamp) for a single request.
+     * [clockOffsetSeconds] (device clock minus local clock) shifts the timestamp to the device's time.
+     */
+    fun buildHeader(credentials: OnvifCredentials, clockOffsetSeconds: Long = 0): String {
         val nonce = Random.nextBytes(16)
-        val created = currentUtcTimestamp()
+        val created = formatUtcTimestamp(getTimeMillis() + clockOffsetSeconds * 1000)
         return buildHeader(
             username = credentials.username,
             password = credentials.password,
@@ -64,8 +68,9 @@ internal object OnvifWsSecurity {
         return Base64.encode(sha1(message))
     }
 
-    private fun currentUtcTimestamp(): String {
-        val now = GMTDate()
+    /** Formats epoch milliseconds as ISO-8601 `YYYY-MM-DDThh:mm:ssZ`. */
+    internal fun formatUtcTimestamp(epochMillis: Long): String {
+        val now = GMTDate(epochMillis)
         // GMTDate is always UTC. Format as ISO-8601 "YYYY-MM-DDThh:mm:ssZ".
         val month = now.month.ordinal + 1
         return buildString {
@@ -93,6 +98,18 @@ internal object OnvifWsSecurity {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&apos;")
+}
+
+/** Epoch seconds for a UTC calendar date and time (proleptic Gregorian, Howard Hinnant's algorithm). */
+internal fun utcEpochSeconds(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long {
+    val y = if (month <= 2) year - 1L else year.toLong()
+    val era = y.floorDiv(400L)
+    val yoe = y - era * 400
+    val mp = (month + 9) % 12
+    val doy = (153 * mp + 2) / 5 + day - 1
+    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    val days = era * 146_097 + doe - 719_468
+    return days * 86_400 + hour * 3600L + minute * 60L + second
 }
 
 /**

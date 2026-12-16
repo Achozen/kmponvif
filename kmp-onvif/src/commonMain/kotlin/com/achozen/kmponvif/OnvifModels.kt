@@ -31,6 +31,8 @@ public data class MediaProfile(
     val width: Int? = null,
     val height: Int? = null,
     val fps: Int? = null,
+    /** Maximum bitrate configured on the video encoder, in kbit/s. */
+    val bitrateKbps: Int? = null,
     /** Token of the PTZ configuration attached to this profile, or null when the profile has no PTZ. */
     val ptzConfigurationToken: String? = null,
 ) {
@@ -59,6 +61,12 @@ public data class OnvifTransportConfig(
     val requestTimeoutMillis: Long = 10_000,
     val connectTimeoutMillis: Long = 5_000,
     val socketTimeoutMillis: Long = 10_000,
+    /**
+     * With [OnvifAuthMode.WS_USERNAME_TOKEN]: before the first signed request, read the camera clock
+     * (GetSystemDateAndTime, which needs no login) and use the camera's time in the token. Cameras reject
+     * tokens whose timestamp is too far from their own clock.
+     */
+    val syncClockWithDevice: Boolean = true,
 )
 
 public enum class OnvifAuthMode {
