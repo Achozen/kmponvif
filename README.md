@@ -12,10 +12,11 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 - Fetch media profiles.
 - Resolve stream and snapshot URIs.
 - Fetch hostname information.
+- Find cameras on the local network with WS-Discovery (Android, iOS, JVM desktop).
 
 ## Not in this first cut
 
-- WS-Discovery multicast across all platforms.
+- WS-Discovery on JS and Wasm (browsers cannot open UDP sockets; Node is not wired up yet).
 - Full ONVIF service coverage beyond the core device/media calls above.
 - Browser-specific CORS workarounds for cameras that do not expose ONVIF endpoints to web apps.
 
@@ -46,6 +47,31 @@ suspend fun loadCamera() {
     device.close()
 }
 ```
+
+## Discovering cameras
+
+```kotlin
+suspend fun findCameras() {
+    if (!OnvifDiscovery.isSupported) return // false on JS and Wasm
+
+    val cameras = OnvifDiscovery.discover(OnvifDiscoveryConfig(timeoutMillis = 3_000))
+    cameras.forEach { camera ->
+        println("${camera.name} (${camera.hardware}) at ${camera.preferredXAddr}")
+    }
+
+    val first = cameras.firstOrNull()?.preferredXAddr ?: return
+    val device = OnvifDevice.connect(first, OnvifCredentials("admin", "admin123")).device
+}
+```
+
+Discovery sends a WS-Discovery Probe to `239.255.255.250:3702` over UDP and collects the
+answers. Platform notes:
+
+- **Android**: the app needs the `INTERNET` permission. The probe goes out on the default
+  network, so a phone on Wi-Fi without internet may route it over mobile data instead.
+- **iOS 14+**: the app needs the `com.apple.developer.networking.multicast` entitlement
+  (request it from Apple) and an `NSLocalNetworkUsageDescription` entry in `Info.plist`.
+  Without the entitlement, `discover()` throws `OnvifDiscoveryException`.
 
 ## Build
 

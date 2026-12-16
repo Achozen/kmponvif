@@ -16,3 +16,8 @@ public class OnvifSoapParseException(message: String, cause: Throwable) : OnvifE
 public class OnvifTransportException(message: String, cause: Throwable) : OnvifException(message, cause)
 
 public class OnvifTimeoutException(message: String, cause: Throwable) : OnvifException(message, cause)
+
+public class OnvifDiscoveryUnsupportedException(platform: String) :
+    OnvifException("WS-Discovery is not supported on $platform")
+
+public class OnvifDiscoveryException(message: String, cause: Throwable? = null) : OnvifException(message, cause)
