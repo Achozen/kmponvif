@@ -46,10 +46,20 @@ internal object OnvifWsSecurity {
         nonce: ByteArray,
         created: String,
     ): String {
+        return "<soap:Header>" + buildSecurityElement(username, password, nonce, created) + "</soap:Header>"
+    }
+
+    /** Only the wsse:Security element, for requests that already carry a soap:Header. */
+    @OptIn(ExperimentalEncodingApi::class)
+    fun buildSecurityElement(
+        username: String,
+        password: String,
+        nonce: ByteArray,
+        created: String,
+    ): String {
         val passwordDigest = passwordDigest(nonce, created, password)
         val nonceB64 = Base64.encode(nonce)
-        return "<soap:Header>" +
-            "<wsse:Security soap:mustUnderstand=\"1\" " +
+        return "<wsse:Security soap:mustUnderstand=\"1\" " +
             "xmlns:wsse=\"$WSSE_NS\" xmlns:wsu=\"$WSU_NS\">" +
             "<wsse:UsernameToken>" +
             "<wsse:Username>${xmlEscape(username)}</wsse:Username>" +
@@ -57,8 +67,13 @@ internal object OnvifWsSecurity {
             "<wsse:Nonce EncodingType=\"$BASE64_ENCODING_TYPE\">$nonceB64</wsse:Nonce>" +
             "<wsu:Created>$created</wsu:Created>" +
             "</wsse:UsernameToken>" +
-            "</wsse:Security>" +
-            "</soap:Header>"
+            "</wsse:Security>"
+    }
+
+    fun buildSecurityElement(credentials: OnvifCredentials, clockOffsetSeconds: Long = 0): String {
+        val nonce = Random.nextBytes(16)
+        val created = formatUtcTimestamp(getTimeMillis() + clockOffsetSeconds * 1000)
+        return buildSecurityElement(credentials.username, credentials.password, nonce, created)
     }
 
     /** PasswordDigest = Base64(SHA1(nonce + created(UTF-8) + password(UTF-8))). */

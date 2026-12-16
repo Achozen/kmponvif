@@ -19,4 +19,14 @@ public enum class OnvifServiceType(
             "http://www.onvif.org/ver20/ptz/wsdl",
         ),
     ),
+    EVENTS(
+        namespaces = listOf(
+            "http://www.onvif.org/ver10/events/wsdl",
+        ),
+    ),
+    IMAGING(
+        namespaces = listOf(
+            "http://www.onvif.org/ver20/imaging/wsdl",
+        ),
+    ),
 }

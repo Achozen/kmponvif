@@ -6,6 +6,7 @@ import io.ktor.http.Url
 import io.ktor.util.date.getTimeMillis
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 public class OnvifDevice private constructor(
     private val baseUrl: Url,
@@ -170,6 +171,128 @@ public class OnvifDevice private constructor(
         executePtz(OnvifCommands.ptzRemovePreset(profile.token, presetToken))
     }
 
+    /** True when the device advertises an event service endpoint. */
+    public val supportsEvents: Boolean
+        get() = OnvifServiceType.EVENTS.namespaces.any { it in services }
+
+    /** Topics and filter dialects the camera's event service supports. */
+    public suspend fun getEventProperties(): OnvifEventProperties =
+        parseEventProperties(soap(endpointFor(OnvifServiceType.EVENTS), OnvifEventCommands.getEventProperties))
+
+    /**
+     * Creates a PullPoint subscription that lives for [initialTerminationTime] unless renewed.
+     * [topicFilter] is an optional ConcreteSet topic expression such as
+     * `tns1:VideoSource/MotionAlarm|tns1:RuleEngine//.`; many cameras ignore or reject filters, so
+     * filtering received messages yourself is usually more reliable.
+     */
+    public suspend fun createPullPointSubscription(
+        initialTerminationTime: Duration = 60.seconds,
+        topicFilter: String? = null,
+    ): OnvifPullPointSubscription {
+        val response = soap(
+            endpointFor(OnvifServiceType.EVENTS),
+            OnvifEventCommands.createPullPointSubscription(initialTerminationTime, topicFilter),
+        )
+        val parsed = parseCreatePullPointSubscriptionResponse(response)
+        logger?.debug("Events: subscribed, address=${parsed.address}, terminates=${parsed.terminationTime}")
+        return OnvifPullPointSubscription(
+            device = this,
+            address = parsed.address,
+            referenceParametersXml = parsed.referenceParametersXml,
+            currentTime = parsed.currentTime,
+            terminationTime = parsed.terminationTime,
+        )
+    }
+
+    /** Every service with its reported capabilities (GetServices with IncludeCapability). */
+    public suspend fun getServiceCapabilities(): List<OnvifServiceCapabilities> =
+        parseServicesWithCapabilities(
+            soap(endpointFor(OnvifServiceType.DEVICE), OnvifCapabilityCommands.getServicesWithCapabilities),
+        )
+
+    public suspend fun getScopes(): List<String> =
+        parseScopes(soap(endpointFor(OnvifServiceType.DEVICE), OnvifCapabilityCommands.getScopes))
+
+    public suspend fun getVideoSources(): List<OnvifVideoSource> {
+        services[OnvifCapabilityCommands.MEDIA1_NS]?.let { endpoint ->
+            return parseVideoSources(soap(rewriteHost(endpoint), OnvifCapabilityCommands.getVideoSources))
+        }
+        return parseVideoSourceConfigurations2(
+            soap(endpointFor(OnvifServiceType.MEDIA), OnvifCapabilityCommands.getVideoSourceConfigurations2),
+        )
+    }
+
+    public suspend fun getImagingSettings(videoSourceToken: String): Map<String, String> =
+        parseImagingSettings(
+            soap(endpointFor(OnvifServiceType.IMAGING), OnvifCapabilityCommands.getImagingSettings(videoSourceToken)),
+        )
+
+    public suspend fun getPtzNodes(): List<OnvifPtzNode> =
+        parsePtzNodes(executePtz(OnvifCapabilityCommands.getPtzNodes))
+
+    /**
+     * Reads everything the camera reports about itself: device info, scopes, services and their
+     * capabilities, media profiles, video sources, imaging settings, PTZ nodes and event topics.
+     * Parts that fail are left empty and explained in [OnvifCapabilityReport.errors].
+     */
+    public suspend fun getCapabilityReport(): OnvifCapabilityReport {
+        val errors = LinkedHashMap<String, String>()
+        suspend fun <T> part(name: String, block: suspend () -> T): T? =
+            try {
+                block()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                logger?.debug("Capability report: $name failed: ${error.message}")
+                errors[name] = error.message ?: error::class.simpleName ?: "Failed"
+                null
+            }
+
+        val info = part("Device information") { getDeviceInformation() }
+        val hostname = part("Hostname") { getHostname().name }
+        val scopes = part("Scopes") { getScopes() }.orEmpty()
+        val serviceCaps = part("Services") { getServiceCapabilities() }
+            ?: services.map { (namespace, xAddr) ->
+                OnvifServiceCapabilities(OnvifService(namespace, xAddr, OnvifVersion(0, 0)), onvifServiceName(namespace), emptyMap())
+            }
+        val profiles = part("Profiles") { getProfiles() }.orEmpty()
+        val videoSources = part("Video sources") { getVideoSources() }.orEmpty()
+        val imaging = if (OnvifServiceType.IMAGING.namespaces.any { it in services }) {
+            videoSources.mapNotNull { source ->
+                part("Imaging (${source.token})") { OnvifImagingInfo(source.token, getImagingSettings(source.token)) }
+            }
+        } else {
+            emptyList()
+        }
+        val ptzNodes = if (supportsPtz) part("PTZ") { getPtzNodes() }.orEmpty() else emptyList()
+        val eventProperties = if (supportsEvents) part("Events") { getEventProperties() } else null
+
+        return OnvifCapabilityReport(
+            deviceInformation = info,
+            hostname = hostname,
+            scopes = scopes,
+            services = serviceCaps,
+            profiles = profiles,
+            videoSources = videoSources,
+            imaging = imaging,
+            ptzNodes = ptzNodes,
+            eventProperties = eventProperties,
+            errors = errors,
+        )
+    }
+
+    /** Sends [body] to an address the camera handed out (e.g. a subscription manager). */
+    internal suspend fun soapToAddress(address: String, body: String, requestTimeoutMillis: Long? = null): String =
+        executeSoap(
+            httpClient = httpClient,
+            endpoint = rewriteHost(address),
+            body = body,
+            transportConfig = transportConfig,
+            credentials = credentials,
+            clockOffsetSeconds = clockOffsetSeconds,
+            requestTimeoutMillis = requestTimeoutMillis,
+        )
+
     public suspend fun getHostname(): OnvifHostname =
         parseHostname(
             soap(endpointFor(OnvifServiceType.DEVICE), OnvifCommands.getHostname),
@@ -207,12 +330,16 @@ public class OnvifDevice private constructor(
         val matchedEndpoint =
             serviceType.namespaces.firstNotNullOfOrNull { namespace -> services[namespace] }
                 ?: throw OnvifServiceUnavailableException(serviceType)
-        return URLBuilder(matchedEndpoint).apply {
+        return rewriteHost(matchedEndpoint)
+    }
+
+    /** Cameras often report addresses with an internal IP; always talk to the host we connected to. */
+    private fun rewriteHost(address: String): String =
+        URLBuilder(address).apply {
             host = baseUrl.host
             protocol = baseUrl.protocol
             port = baseUrl.port
         }.buildString()
-    }
 
     private fun normalizeReturnedUri(uri: String, addCredentials: Boolean): String =
         URLBuilder(uri).apply {
