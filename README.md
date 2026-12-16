@@ -14,6 +14,9 @@ This project was built using [sproctor/ONVIF-Camera-Kotlin](https://github.com/s
 - Fetch hostname information.
 - Find cameras on the local network with WS-Discovery (Android, iOS, JVM desktop).
 - PTZ control: continuous and relative move, zoom, stop, and presets (list, go to, set, remove).
+- Events: supported topics (`getEventProperties`), PullPoint subscriptions (create, pull, renew,
+  unsubscribe) and ready-made `events()` / `motionDetected()` flows.
+- Capability report: everything the camera says about itself in one call (`getCapabilityReport`).
 
 ## Authentication
 
@@ -38,7 +41,7 @@ camera reports them.
 ## Module
 
 ```kotlin
-implementation("com.achozen:kmp-onvif:0.3.1")
+implementation("com.achozen:kmp-onvif:0.4.0")
 ```
 
 ## Example
@@ -86,6 +89,38 @@ suspend fun panAround(device: OnvifDevice) {
 ```
 
 Values use the ONVIF generic spaces (-1.0..1.0 for velocity and translation).
+
+## Events and motion detection
+
+```kotlin
+val device = OnvifDevice.connect(baseUrl, credentials, transportConfig = OnvifTransportConfig(authMode = OnvifAuthMode.WS_USERNAME_TOKEN)).device
+if (device.supportsEvents) {
+    device.getEventProperties().motionTopics.forEach { println(it.path) } // e.g. tns1:VideoSource/MotionAlarm
+
+    // true while the camera reports motion (VideoSource/MotionAlarm, RuleEngine/CellMotionDetector/Motion, ...)
+    device.motionDetected()
+        .retryWhen { _, attempt -> delay(5.seconds); true } // resubscribe after network loss
+        .collect { moving -> println("motion: $moving") }
+}
+```
+
+`events()` emits every notification (`OnvifEventMessage`: topic, source/key/data items, property
+operation). Both flows create a PullPoint subscription, long-poll it, renew it before it expires and
+unsubscribe when collection stops. Topic paths are normalized so the ONVIF topic namespace is always
+written `tns1:`.
+
+## Capability report
+
+```kotlin
+val report = device.getCapabilityReport()
+report.services.forEach { println("${it.name} ${it.service.version}: ${it.capabilities}") }
+report.eventProperties?.topics?.forEach { println(it.path) }
+report.errors.forEach { (part, why) -> println("$part unavailable: $why") }
+```
+
+The report holds device information, hostname, scopes, every service with its flattened capabilities,
+media profiles, video sources, imaging settings, PTZ nodes and event topics. Each part is read on its
+own, so one refused call doesn't hide the rest.
 
 ## Discovering cameras
 
@@ -147,14 +182,14 @@ repositories {
 }
 
 dependencies {
-    implementation("com.achozen:kmp-onvif:0.3.1")
+    implementation("com.achozen:kmp-onvif:0.4.0")
 }
 ```
 
 If you want to verify the artifact was published, check for:
 
 ```text
-com/achozen/kmp-onvif/0.3.1
+com/achozen/kmp-onvif/0.4.0
 ```
 
 Under your local Maven repository.

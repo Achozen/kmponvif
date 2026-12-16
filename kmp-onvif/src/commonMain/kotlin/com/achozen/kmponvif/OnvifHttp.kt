@@ -2,6 +2,8 @@ package com.achozen.kmponvif
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BasicAuthCredentials
 import io.ktor.client.plugins.auth.providers.DigestAuthCredentials
@@ -80,6 +82,7 @@ internal suspend fun executeSoap(
     transportConfig: OnvifTransportConfig = OnvifTransportConfig(),
     credentials: OnvifCredentials? = null,
     clockOffsetSeconds: Long = 0,
+    requestTimeoutMillis: Long? = null,
 ): String {
     var attempt = 0
     while (true) {
@@ -87,7 +90,15 @@ internal suspend fun executeSoap(
             // Inject a fresh WS-Security header (new nonce + timestamp) on every attempt.
             val requestBody =
                 if (transportConfig.authMode == OnvifAuthMode.WS_USERNAME_TOKEN && credentials != null) {
-                    body.replaceFirst("<soap:Body>", OnvifWsSecurity.buildHeader(credentials, clockOffsetSeconds) + "<soap:Body>")
+                    if ("<soap:Header>" in body) {
+                        // Requests with WS-Addressing headers (events) already have a header: add Security to it.
+                        body.replaceFirst(
+                            "<soap:Header>",
+                            "<soap:Header>" + OnvifWsSecurity.buildSecurityElement(credentials, clockOffsetSeconds),
+                        )
+                    } else {
+                        body.replaceFirst("<soap:Body>", OnvifWsSecurity.buildHeader(credentials, clockOffsetSeconds) + "<soap:Body>")
+                    }
                 } else {
                     body
                 }
@@ -97,6 +108,13 @@ internal suspend fun executeSoap(
                     header(HttpHeaders.Connection, "close")
                 }
                 setBody(requestBody)
+                // Long-poll requests (PullMessages) need more time than the client-wide default.
+                if (requestTimeoutMillis != null && httpClient.pluginOrNull(HttpTimeout) != null) {
+                    timeout {
+                        this.requestTimeoutMillis = requestTimeoutMillis
+                        socketTimeoutMillis = requestTimeoutMillis
+                    }
+                }
             }
             return when {
                 response.status.value in 200..299 -> response.bodyAsText()
@@ -105,7 +123,10 @@ internal suspend fun executeSoap(
                 // WS-Security failures come back as a SOAP fault (usually HTTP 400 or 500) with the
                 // ter:NotAuthorized subcode rather than as HTTP 401.
                 isNotAuthorizedFault(response.bodyAsText()) -> throw OnvifUnauthorizedException()
-                else -> throw OnvifInvalidResponseException("Invalid response from device: ${response.status}")
+                else -> throw OnvifInvalidResponseException(
+                    "Invalid response from device: ${response.status}" +
+                        (soapFaultReason(response.bodyAsText())?.let { " ($it)" } ?: ""),
+                )
             }
         } catch (error: Throwable) {
             val shouldRetry = error is ClosedByteChannelException && attempt < transportConfig.maxRetries
@@ -116,7 +137,7 @@ internal suspend fun executeSoap(
                         error,
                     )
                     is HttpRequestTimeoutException, is TimeoutCancellationException -> OnvifTimeoutException(
-                        "Request to $endpoint timed out after ${transportConfig.requestTimeoutMillis} ms",
+                        "Request to $endpoint timed out after ${requestTimeoutMillis ?: transportConfig.requestTimeoutMillis} ms",
                         error,
                     )
                     else -> error
@@ -126,6 +147,15 @@ internal suspend fun executeSoap(
             delay(transportConfig.retryDelayMillis)
         }
     }
+}
+
+/** The human-readable reason of a SOAP fault, if the body is one. */
+internal fun soapFaultReason(body: String): String? {
+    if (!body.contains("Fault")) return null
+    return runCatching {
+        val fault = parseXmlTree(body).find("Fault") ?: return null
+        (fault.find("Reason")?.find("Text")?.text ?: fault.find("faultstring")?.text)?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 }
 
 internal fun isNotAuthorizedFault(body: String): Boolean =
