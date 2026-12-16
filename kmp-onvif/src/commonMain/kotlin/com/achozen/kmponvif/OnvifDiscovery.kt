@@ -53,7 +53,29 @@ public data class OnvifDiscoveryConfig(
     val probeTypes: List<OnvifProbeType> = listOf(OnvifProbeType.NETWORK_VIDEO_TRANSMITTER, OnvifProbeType.DEVICE),
     /** UDP is lossy: each probe is sent this many times. Answers are de-duplicated. */
     val repeatCount: Int = 2,
+    /**
+     * IPv4 addresses to also probe directly (unicast), e.g. cameras the app already knows.
+     * Reaches them even where multicast does not, such as from an Android emulator.
+     */
+    val unicastHosts: List<String> = emptyList(),
+    /** When to probe every address on the local IPv4 subnet by unicast. */
+    val subnetScan: OnvifSubnetScan = OnvifSubnetScan.WHEN_MULTICAST_UNAVAILABLE,
 )
+
+/**
+ * Unicast fallback for networks or apps that cannot multicast. The main case is iOS 14+ without
+ * the `com.apple.developer.networking.multicast` entitlement: sending to 239.255.255.250 fails
+ * there, but sending the same probe straight to each address on the subnet only needs the
+ * Local Network permission, and cameras answer a directed probe the same way.
+ *
+ * Subnets wider than /24 are scanned only within the /24 around this device's own address.
+ */
+public enum class OnvifSubnetScan {
+    NEVER,
+    /** Scan only when the multicast probe could not be sent. */
+    WHEN_MULTICAST_UNAVAILABLE,
+    ALWAYS,
+}
 
 public enum class OnvifProbeType(internal val prefix: String, internal val namespace: String, internal val localName: String) {
     NETWORK_VIDEO_TRANSMITTER("dn", "http://www.onvif.org/ver10/network/wsdl", "NetworkVideoTransmitter"),
@@ -82,12 +104,32 @@ public object OnvifDiscovery {
         val probes = config.probeTypes.map { type ->
             buildProbeMessage(messageId = "urn:uuid:${Uuid.random()}", type = type)
         }
-        val payloads = buildList {
-            repeat(config.repeatCount.coerceAtLeast(1)) { probes.forEach { add(it.encodeToByteArray()) } }
-        }
+        val probeBytes = probes.map { it.encodeToByteArray() }
+        val repeats = config.repeatCount.coerceAtLeast(1)
+        val payloads = buildList { repeat(repeats) { addAll(probeBytes) } }
         logger?.debug("discover: sending ${payloads.size} probes, listening ${config.timeoutMillis} ms")
 
-        val datagrams = multicastProbe(payloads, config.timeoutMillis)
+        val datagrams = probeAndCollect(
+            multicastPayloads = payloads,
+            unicastPlan = { multicastFailed ->
+                val scan = when (config.subnetScan) {
+                    OnvifSubnetScan.NEVER -> false
+                    OnvifSubnetScan.WHEN_MULTICAST_UNAVAILABLE -> multicastFailed
+                    OnvifSubnetScan.ALWAYS -> true
+                }
+                val known = config.unicastHosts.filter { parseIpv4(it) != null }.distinct()
+                val subnet = if (scan) localIpv4Networks().flatMap { it.hostAddresses() } else emptyList()
+                val subnetOnly = (subnet - known.toSet()).distinct()
+                logger?.debug("discover: unicast to ${known.size} known hosts and ${subnetOnly.size} subnet hosts")
+                buildList {
+                    // Known hosts get the same repeats as multicast; a subnet sweep sends each probe once.
+                    known.forEach { host -> repeat(repeats) { probeBytes.forEach { add(host to it) } } }
+                    subnetOnly.forEach { host -> probeBytes.forEach { add(host to it) } }
+                }
+            },
+            timeoutMillis = config.timeoutMillis,
+            onMulticastError = { logger?.debug("discover: multicast unavailable: $it") },
+        )
         logger?.debug("discover: received ${datagrams.size} datagrams")
 
         val matches = datagrams.flatMap { datagram ->
@@ -112,10 +154,61 @@ internal const val WS_DISCOVERY_PORT: Int = 3702
 internal expect val isMulticastDiscoverySupported: Boolean
 
 /**
- * Sends every payload to [WS_DISCOVERY_ADDRESS]:[WS_DISCOVERY_PORT] from one ephemeral UDP socket
- * and returns every datagram that arrives on that socket within [timeoutMillis].
+ * From one ephemeral UDP socket: sends every [multicastPayloads] entry to
+ * [WS_DISCOVERY_ADDRESS]:[WS_DISCOVERY_PORT], then every (host, payload) pair that [unicastPlan]
+ * returns to host:[WS_DISCOVERY_PORT], and returns every datagram that arrives within
+ * [timeoutMillis].
+ *
+ * If the multicast send fails, [onMulticastError] is told why and [unicastPlan] gets `true`.
+ * It throws [OnvifDiscoveryException] only when multicast failed and there is nothing to unicast.
+ * A unicast send that fails (host unreachable) is skipped.
  */
-internal expect suspend fun multicastProbe(payloads: List<ByteArray>, timeoutMillis: Long): List<ReceivedDatagram>
+internal expect suspend fun probeAndCollect(
+    multicastPayloads: List<ByteArray>,
+    unicastPlan: (multicastFailed: Boolean) -> List<Pair<String, ByteArray>>,
+    timeoutMillis: Long,
+    onMulticastError: (String) -> Unit,
+): List<ReceivedDatagram>
+
+/** IPv4 networks of the device's active, non-loopback interfaces. */
+internal expect fun localIpv4Networks(): List<Ipv4Network>
+
+/** An interface address plus its prefix length, e.g. 192.168.1.23/24. */
+internal data class Ipv4Network(val address: UInt, val prefixLength: Int) {
+    /**
+     * Every usable host address on this network except our own. Wider than /24 is narrowed to the
+     * /24 around [address] so a sweep stays at most 253 probes.
+     */
+    fun hostAddresses(): List<String> {
+        if (isLinkLocalOrLoopback(address)) return emptyList()
+        val prefix = prefixLength.coerceAtLeast(24)
+        if (prefix >= 31) return emptyList()
+        val mask = (0xFFFFFFFFu shl (32 - prefix))
+        val network = address and mask
+        val broadcast = network or mask.inv()
+        return ((network + 1u) until broadcast).filter { it != address }.map(::formatIpv4)
+    }
+}
+
+internal fun parseIpv4(value: String): UInt? {
+    val parts = value.trim().split('.')
+    if (parts.size != 4) return null
+    var result = 0u
+    for (part in parts) {
+        val octet = part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+        result = (result shl 8) or octet.toUInt()
+    }
+    return result
+}
+
+internal fun formatIpv4(value: UInt): String =
+    "${(value shr 24) and 0xFFu}.${(value shr 16) and 0xFFu}.${(value shr 8) and 0xFFu}.${value and 0xFFu}"
+
+private fun isLinkLocalOrLoopback(address: UInt): Boolean {
+    val first = address shr 24
+    val second = (address shr 16) and 0xFFu
+    return first == 127u || (first == 169u && second == 254u)
+}
 
 internal fun mergeDiscoveredDevices(matches: List<DiscoveredOnvifDevice>): List<DiscoveredOnvifDevice> =
     matches
